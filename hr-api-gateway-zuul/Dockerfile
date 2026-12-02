@@ -1,5 +1,11 @@
-FROM xiehaijun/jdk11
+FROM maven:3.9-eclipse-temurin-21-alpine AS build
+WORKDIR /app
+COPY pom.xml .
+COPY src ./src
+RUN --mount=type=cache,target=/root/.m2 mvn -B clean package -DskipTests
+
+FROM eclipse-temurin:21-jre-alpine
 VOLUME /tmp
 EXPOSE 8765
-ADD ./target/hr-api-gateway-zuul-0.0.1-SNAPSHOT.jar hr-api-gateway-zuul.jar
-ENTRYPOINT ["java","-jar","/hr-api-gateway-zuul.jar"]
+COPY --from=build /app/target/*.jar hr-api-gateway-zuul.jar
+ENTRYPOINT ["java", "-jar", "/hr-api-gateway-zuul.jar"]
