@@ -1,0 +1,155 @@
+services:
+  hr-worker-pg12:
+    image: postgres:16-alpine
+    container_name: hr-worker-pg12
+    environment:
+      POSTGRES_DB: db_hr_worker
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-1234567}
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./docker/init-worker.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - hr-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d db_hr_worker"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  hr-user-pg12:
+    image: postgres:16-alpine
+    container_name: hr-user-pg12
+    environment:
+      POSTGRES_DB: db_hr_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-1234567}
+    ports:
+      - "5433:5432"
+    volumes:
+      - ./docker/init-user.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - hr-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d db_hr_user"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  hr-config-server:
+    build:
+      context: ./hr-config-server
+    container_name: hr-config-server
+    environment:
+      GITHUB_USER: ${GITHUB_USER:-}
+      GITHUB_PASS: ${GITHUB_PASS:-}
+    ports:
+      - "8888:8888"
+    networks:
+      - hr-net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8888/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  hr-eureka-server:
+    build:
+      context: ./hr-eureka-server
+    container_name: hr-eureka-server
+    ports:
+      - "8761:8761"
+    networks:
+      - hr-net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8761/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  hr-worker:
+    build:
+      context: ./hr-worker
+    environment:
+      CONFIG_SERVER_URI: http://hr-config-server:8888
+      EUREKA_URI: http://hr-eureka-server:8761/eureka
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+    depends_on:
+      hr-config-server:
+        condition: service_healthy
+      hr-eureka-server:
+        condition: service_healthy
+      hr-worker-pg12:
+        condition: service_healthy
+    networks:
+      - hr-net
+
+  hr-user:
+    build:
+      context: ./hr-user
+    environment:
+      CONFIG_SERVER_URI: http://hr-config-server:8888
+      EUREKA_URI: http://hr-eureka-server:8761/eureka
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+    depends_on:
+      hr-config-server:
+        condition: service_healthy
+      hr-eureka-server:
+        condition: service_healthy
+      hr-user-pg12:
+        condition: service_healthy
+    networks:
+      - hr-net
+
+  hr-payroll:
+    build:
+      context: ./hr-payroll
+    environment:
+      EUREKA_URI: http://hr-eureka-server:8761/eureka
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+    depends_on:
+      hr-eureka-server:
+        condition: service_healthy
+    networks:
+      - hr-net
+
+  hr-oauth:
+    build:
+      context: ./hr-oauth
+    environment:
+      CONFIG_SERVER_URI: http://hr-config-server:8888
+      EUREKA_URI: http://hr-eureka-server:8761/eureka
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+    depends_on:
+      hr-config-server:
+        condition: service_healthy
+      hr-eureka-server:
+        condition: service_healthy
+    networks:
+      - hr-net
+
+  hr-api-gateway:
+    build:
+      context: ./hr-api-gateway-zuul
+    container_name: hr-api-gateway-zuul
+    environment:
+      CONFIG_SERVER_URI: http://hr-config-server:8888
+      EUREKA_URI: http://hr-eureka-server:8761/eureka
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+    ports:
+      - "8765:8765"
+    depends_on:
+      hr-config-server:
+        condition: service_healthy
+      hr-eureka-server:
+        condition: service_healthy
+    networks:
+      - hr-net
+
+networks:
+  hr-net:
+    name: hr-net
+    driver: bridge

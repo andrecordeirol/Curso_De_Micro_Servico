@@ -1,151 +1,108 @@
-# Criando e testando containers Docker
+# Sistema de Microsserviços HR
 
-## Criar rede docker para sistema hr
-```
-docker network create hr-net
-```
+Este projeto é uma arquitetura de microsserviços para gestão de RH, atualizada na branch `force_update` para Java 21, Spring Boot 3.5.16 e Spring Cloud 2025.0.3, com suporte completo a Docker Compose.
 
-## Testando perfil dev com Postgresql no Docker
-```
-docker pull postgres:12-alpine
+## Tecnologias utilizadas
 
-docker run -p 5432:5432 --name hr-worker-pg12 --network hr-net -e POSTGRES_PASSWORD=1234567 -e POSTGRES_DB=db_hr_worker postgres:12-alpine
+- Java 21 LTS
+- Spring Boot 3.5.16 e Spring Cloud 2025.0.3
+- Spring Cloud Gateway Server WebMVC (no lugar do Netflix Zuul)
+- Spring Security 6 com JWT e OAuth2 Resource Server (no lugar do spring-cloud-starter-oauth2)
+- Resilience4j e Spring Cloud LoadBalancer (no lugar do Hystrix e Ribbon)
+- Netflix Eureka Server e Spring Cloud Config Server
+- PostgreSQL 16 (nos containers Docker) e H2 (nos testes)
 
-docker run -p 5432:5432 --name hr-user-pg12 --network hr-net -e POSTGRES_PASSWORD=1234567 -e POSTGRES_DB=db_hr_user postgres:12-alpine
-```
+## Serviços do Docker Compose
 
-## hr-config-server
-```
-FROM openjdk:11
-VOLUME /tmp
-EXPOSE 8888
-ADD ./target/hr-config-server-0.0.1-SNAPSHOT.jar hr-config-server.jar
-ENTRYPOINT ["java","-jar","/hr-config-server.jar"]
-``` 
-```
-mvnw clean package
+O arquivo `docker-compose.yml` sobe 9 serviços na rede `hr-net`. Não há servidores duplicados: são os 7 microsserviços da aplicação e 2 bancos PostgreSQL independentes (um banco para o `hr-worker` e outro para o `hr-user`).
 
-docker build -t hr-config-server:v1 .
+- `hr-worker-pg12` (porta 5432): banco PostgreSQL `db_hr_worker` usado pelo `hr-worker`
+- `hr-user-pg12` (porta 5433): banco PostgreSQL `db_hr_user` usado pelo `hr-user`
+- `hr-config-server` (porta 8888): servidor de configurações conectado ao repositório Git `ms-course-configs`
+- `hr-eureka-server` (porta 8761): servidor de registro e descoberta de serviços
+- `hr-worker`: serviço de cadastro de trabalhadores
+- `hr-user`: serviço de cadastro de usuários e perfis de acesso
+- `hr-payroll`: serviço de cálculo de pagamentos com OpenFeign e Resilience4j
+- `hr-oauth`: serviço de autenticação e emissão de tokens JWT (`POST /oauth/token`)
+- `hr-api-gateway` (porta 8765): gateway principal com validação JWT e controle de acesso
 
-docker run -p 8888:8888 --name hr-config-server --network hr-net -e GITHUB_USER=acenelio -e GITHUB_PASS= hr-config-server:v1
-```
+As tabelas e registros iniciais dos bancos PostgreSQL são criados automaticamente pelos scripts `docker/init-worker.sql` e `docker/init-user.sql`.
 
-## hr-eureka-server
-```
-FROM openjdk:11
-VOLUME /tmp
-EXPOSE 8761
-ADD ./target/hr-eureka-server-0.0.1-SNAPSHOT.jar hr-eureka-server.jar
-ENTRYPOINT ["java","-jar","/hr-eureka-server.jar"]
-``` 
-```
-mvnw clean package
+## Como rodar com Docker Compose
 
-docker build -t hr-eureka-server:v1 .
+### 1. Configurar o token do GitHub
 
-docker run -p 8761:8761 --name hr-eureka-server --network hr-net hr-eureka-server:v1
+O `hr-config-server` lê configurações sensíveis (como `jwt.secret`, credenciais OAuth e senhas do banco) de um repositório privado (`ms-course-configs`). Mantenha esse repositório privado e gere um Personal Access Token no GitHub com permissão de leitura (`Contents: Read-only`).
+
+Copie o arquivo de exemplo para criar o `.env`:
+
+```bash
+cp .env.example .env
 ```
 
-## hr-worker
-```
-FROM openjdk:11
-VOLUME /tmp
-ADD ./target/hr-worker-0.0.1-SNAPSHOT.jar hr-worker.jar
-ENTRYPOINT ["java","-jar","/hr-worker.jar"]
-``` 
-```
-mvnw clean package -DskipTests
+Depois, edite o `.env` com seu usuário e token do GitHub:
 
-docker build -t hr-worker:v1 .
-
-docker run -P --network hr-net hr-worker:v1
+```env
+GITHUB_USER=andrecordeirol
+GITHUB_PASS=seu_token_aqui
+POSTGRES_PASSWORD=1234567
+SPRING_PROFILES_ACTIVE=prod
 ```
 
-## hr-user
-```
-FROM openjdk:11
-VOLUME /tmp
-ADD ./target/hr-user-0.0.1-SNAPSHOT.jar hr-user.jar
-ENTRYPOINT ["java","-jar","/hr-user.jar"]
-``` 
-```
-mvnw clean package -DskipTests
+O arquivo `.env` já está no `.gitignore` para não ser enviado ao repositório.
 
-docker build -t hr-user:v1 .
+### 2. Remover containers antigos (se necessário)
 
-docker run -P --network hr-net hr-user:v1
+Caso você tenha criado containers manualmente antes com `docker run` (como `hr-worker-pg12`, `hr-user-pg12` ou versões `:v1`), remova esses containers antigos para evitar conflito de nomes:
+
+```bash
+docker rm -f hr-worker-pg12 hr-user-pg12
+docker container prune
 ```
 
-## hr-payroll
-```
-FROM openjdk:11
-VOLUME /tmp
-ADD ./target/hr-payroll-0.0.1-SNAPSHOT.jar hr-payroll.jar
-ENTRYPOINT ["java","-jar","/hr-payroll.jar"]
-``` 
-```
-mvnw clean package -DskipTests
+Lembre-se também de parar qualquer serviço que esteja rodando pelo IntelliJ antes de subir pelo Docker, para liberar as portas 8888, 8761 e 8765.
 
-docker build -t hr-payroll:v1 .
+### 3. Subir os containers
 
-docker run -P --network hr-net hr-payroll:v1
+Os `Dockerfile`s já compilam os arquivos `.jar` dentro do próprio build do Docker:
+
+```bash
+docker compose up --build -d
 ```
 
-## hr-oauth
-```
-FROM openjdk:11
-VOLUME /tmp
-ADD ./target/hr-oauth-0.0.1-SNAPSHOT.jar hr-oauth.jar
-ENTRYPOINT ["java","-jar","/hr-oauth.jar"]
-``` 
-```
-mvnw clean package -DskipTests
+Para acompanhar o status e os logs:
 
-docker build -t hr-oauth:v1 .
-
-docker run -P --network hr-net hr-oauth:v1
+```bash
+docker compose ps
+docker compose logs -f
 ```
 
-## hr-api-gateway-zuul
-```
-FROM openjdk:11
-VOLUME /tmp
-EXPOSE 8765
-ADD ./target/hr-api-gateway-zuul-0.0.1-SNAPSHOT.jar hr-api-gateway-zuul.jar
-ENTRYPOINT ["java","-jar","/hr-api-gateway-zuul.jar"]
-``` 
-```
-mvnw clean package -DskipTests
+Para encerrar os containers:
 
-docker build -t hr-api-gateway-zuul:v1 .
-
-docker run -p 8765:8765 --name hr-api-gateway-zuul --network hr-net hr-api-gateway-zuul:v1
+```bash
+docker compose down
 ```
 
-## Alguns comandos Docker
-Criar uma rede Docker
-```
-docker network create <nome-da-rede>
-```
-Baixar imagem do Dockerhub
-```
-docker pull <nome-da-imagem:tag>
-```
-Ver imagens
-```
-docker images
-```
-Criar/rodar um container de uma imagem
-```
-docker run -p <porta-externa>:<porta-interna> --name <nome-do-container> --network <nome-da-rede> <nome-da-imagem:tag> 
-```
-Listar containers
-```
-docker ps
+## Endpoints principais
 
-docker ps -a
-```
-Acompanhar logs do container em execução
-```
-docker logs -f <container-id>
+- API Gateway: `http://localhost:8765`
+- Eureka Dashboard: `http://localhost:8761`
+- Config Server Health: `http://localhost:8888/actuator/health`
+
+Rotas expostas no Gateway (`http://localhost:8765`):
+
+- `POST /hr-oauth/oauth/token`: geração do token JWT (pública, com Basic Auth do client e `grant_type=password`)
+- `GET /hr-worker/**`: consulta de trabalhadores (exige `ROLE_OPERATOR` ou `ROLE_ADMIN`)
+- `/hr-payroll/**`: cálculo de pagamentos (exige `ROLE_ADMIN`)
+- `/hr-user/**`: consulta de usuários (exige `ROLE_ADMIN`)
+- `/actuator/**`: monitoramento (exige `ROLE_ADMIN`)
+
+## Executando os testes locais
+
+Cada módulo possui testes independentes usando o perfil `test` e banco H2 em memória:
+
+```bash
+for svc in hr-config-server hr-eureka-server hr-worker hr-user hr-payroll hr-oauth hr-api-gateway-zuul; do
+  mvn -f "$svc/pom.xml" clean test || exit 1
+done
 ```

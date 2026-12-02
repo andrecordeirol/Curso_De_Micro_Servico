@@ -1,6 +1,6 @@
 package com.devsuperior.hruser.entities;
 
-import javax.persistence.*;
+import jakarta.persistence.*;
 import java.io.Serializable;
 import java.util.HashSet;
 import java.util.Objects;

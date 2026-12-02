@@ -2,6 +2,7 @@ package com.devsuperior.hrpayroll.resources;
 
 import com.devsuperior.hrpayroll.entities.Payment;
 import com.devsuperior.hrpayroll.services.PaymentService;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,21 +17,15 @@ public class PaymentResource {
     @Autowired
     private PaymentService service;
 
-    //@HystrixCommand(fallbackMethod = "getPaymentAlternative")
+    @CircuitBreaker(name = "hr-worker", fallbackMethod = "getPaymentAlternative")
     @GetMapping(value = "/{workerId}/days/{days}")
-
     public ResponseEntity<Payment> getPayment(@PathVariable Long workerId, @PathVariable Integer days) {
-        try {
-            Payment payment = service.getPayment(workerId, days);
-            return ResponseEntity.ok(payment);
-        } catch (Exception e) {
-                Payment payment = new Payment("Brann", 400.0, days);
-                return ResponseEntity.ok(payment);
-        }
+        Payment payment = service.getPayment(workerId, days);
+        return ResponseEntity.ok(payment);
     }
-    /*
-    public ResponseEntity<Payment> getPaymentAlternative(Long workerId, Integer days) {
+
+    public ResponseEntity<Payment> getPaymentAlternative(Long workerId, Integer days, Throwable t) {
         Payment payment = new Payment("Brann", 400.0, days);
         return ResponseEntity.ok(payment);
-    }*/
+    }
 }

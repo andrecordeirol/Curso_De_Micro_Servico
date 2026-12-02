@@ -1,4 +1,10 @@
-FROM xiehaijun/jdk11
+FROM maven:3.9-eclipse-temurin-21-alpine AS build
+WORKDIR /app
+COPY pom.xml .
+COPY src ./src
+RUN --mount=type=cache,target=/root/.m2 mvn -B clean package -DskipTests
+
+FROM eclipse-temurin:21-jre-alpine
 VOLUME /tmp
-ADD ./target/hr-oauth-0.0.1-SNAPSHOT.jar hr-oauth.jar
-ENTRYPOINT ["java","-jar","/hr-oauth.jar"]
+COPY --from=build /app/target/*.jar hr-oauth.jar
+ENTRYPOINT ["java", "-jar", "/hr-oauth.jar"]

@@ -1,7 +1,6 @@
 package com.devsuperior.hrpayroll.entities;
 
 
-import javax.persistence.*;
 import java.io.Serializable;
 
 public class Worker implements Serializable {
